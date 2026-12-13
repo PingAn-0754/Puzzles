@@ -20,21 +20,19 @@ jobs:
           perl -pi -e 's/DEVELOPMENT_TEAM = [A-Z0-9]+;/DEVELOPMENT_TEAM = "";/g' Puzzles.xcodeproj/project.pbxproj
           perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER = "[^"]*";/PRODUCT_BUNDLE_IDENTIFIER = "com.puzzlecollection.selfbuild";/g' Puzzles.xcodeproj/project.pbxproj
           perl -pi -e 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Puzzles.xcodeproj/project.pbxproj
-
-      - name: 环境自检
-        working-directory: src
-        run: |
-          {
-            echo "### 工具链"
-            echo '```'
-            xcodebuild -version
-            xcrun --sdk iphoneos --show-sdk-version
-            echo '```'
-            echo "### 工程里的 target"
-            echo '```'
-            xcodebuild -list -project Puzzles.xcodeproj 2>&1 | head -30
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import re
+          p = 'Puzzles.xcodeproj/project.pbxproj'
+          s = open(p, encoding='utf-8').read()
+          shell = 'echo "char ver[] = \\"Revision: selfbuild\\";" > svnversion.c; mkdir -p "$DERIVED_FILE_DIR"; cp svnversion.c "$DERIVED_FILE_DIR/svnversion.c"'
+          esc = shell.replace('\\', '\\\\').replace('"', '\\"')
+          s = re.sub(r'shellScript = "[^\n]*";', lambda m: 'shellScript = "%s";' % esc, s)
+          s = s.replace('ENABLE_USER_SCRIPT_SANDBOXING = YES', 'ENABLE_USER_SCRIPT_SANDBOXING = NO')
+          open(p, 'w', encoding='utf-8').write(s)
+          print([l.strip() for l in s.splitlines() if 'shellScript' in l])
+          PY
+          printf 'char ver[] = "Revision: selfbuild";\n' > svnversion.c
+          ls -l svnversion.c version.c
 
       - name: 编译（不签名）
         id: build
@@ -47,6 +45,7 @@ jobs:
             CONFIGURATION_BUILD_DIR="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             ONLY_ACTIVE_ARCH=NO \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
             OTHER_CFLAGS="-DNS_BLOCK_ASSERTIONS=1 -Wno-error=implicit-function-declaration -Wno-implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=return-type" \
             build 2>&1 | tee build.log
 
@@ -59,9 +58,9 @@ jobs:
             echo '```'
             grep -n -E "error:|fatal error:|BUILD FAILED|BUILD SUCCEEDED" build.log | head -30 || true
             echo '```'
-            echo "### 日志最后 60 行"
+            echo "### 日志最后 40 行"
             echo '```'
-            tail -60 build.log
+            tail -40 build.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
