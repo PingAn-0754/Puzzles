@@ -21,6 +21,21 @@ jobs:
           perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER = "[^"]*";/PRODUCT_BUNDLE_IDENTIFIER = "com.puzzlecollection.selfbuild";/g' Puzzles.xcodeproj/project.pbxproj
           perl -pi -e 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Puzzles.xcodeproj/project.pbxproj
 
+      - name: 环境自检
+        working-directory: src
+        run: |
+          {
+            echo "### 工具链"
+            echo '```'
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            echo '```'
+            echo "### 工程里的 target"
+            echo '```'
+            xcodebuild -list -project Puzzles.xcodeproj 2>&1 | head -30
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 编译（不签名）
         id: build
         continue-on-error: true
@@ -35,14 +50,20 @@ jobs:
             OTHER_CFLAGS="-DNS_BLOCK_ASSERTIONS=1 -Wno-error=implicit-function-declaration -Wno-implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=return-type" \
             build 2>&1 | tee build.log
 
-      - name: 显示编译错误
-        if: steps.build.outcome == 'failure'
+      - name: 汇总编译错误
+        if: always()
         working-directory: src
         run: |
-          echo "=== 以下是真正的报错 ==="
-          grep -n -E "error:|fatal error:|BUILD FAILED" build.log | head -40 || true
-          echo "=== 日志末尾 ==="
-          tail -40 build.log
+          {
+            echo "### 编译结果：${{ steps.build.outcome }}"
+            echo '```'
+            grep -n -E "error:|fatal error:|BUILD FAILED|BUILD SUCCEEDED" build.log | head -30 || true
+            echo '```'
+            echo "### 日志最后 60 行"
+            echo '```'
+            tail -60 build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 打包 IPA
         if: steps.build.outcome == 'success'
