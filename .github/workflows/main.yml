@@ -1,0 +1,53 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: 拉取源码并打补丁
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/ghewgill/puzzles.git src
+          cd src
+          perl -pi -e 's/DEVELOPMENT_TEAM = [A-Z0-9]+;/DEVELOPMENT_TEAM = "";/g' Puzzles.xcodeproj/project.pbxproj
+          perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER = "[^"]*";/PRODUCT_BUNDLE_IDENTIFIER = "com.puzzlecollection.selfbuild";/g' Puzzles.xcodeproj/project.pbxproj
+          perl -pi -e 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Puzzles.xcodeproj/project.pbxproj
+          grep -E 'DEVELOPMENT_TEAM|PRODUCT_BUNDLE_IDENTIFIER|IPHONEOS_DEPLOYMENT_TARGET' Puzzles.xcodeproj/project.pbxproj
+
+      - name: 编译（不签名）
+        working-directory: src
+        run: |
+          set -o pipefail
+          xcodebuild -project Puzzles.xcodeproj -target Puzzles -configuration Release \
+            -sdk iphoneos -arch arm64 \
+            CONFIGURATION_BUILD_DIR="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO build
+
+      - name: 改显示名并打包 IPA
+        working-directory: src
+        run: |
+          set -e
+          APP=build/Puzzles.app
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 谜题集" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :UIRequiredDeviceCapabilities:0 arm64" "$APP/Info.plist"
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry ../Puzzles-unsigned.ipa Payload
+          cd ..
+          ls -lh Puzzles-unsigned.ipa
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Puzzles-unsigned-ipa
+          path: src/Puzzles-unsigned.ipa
+          if-no-files-found: error
